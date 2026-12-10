@@ -30,10 +30,13 @@ but trusted value from the closest proxy.
 
 from __future__ import annotations
 
+import ipaddress
 import typing as t
 import wsgiref.types as wt
 
+from .._internal import _plain_int
 from ..http import parse_list_header
+from ..sansio.utils import host_is_trusted
 
 
 class ProxyFix:
@@ -67,6 +70,10 @@ class ProxyFix:
         from werkzeug.middleware.proxy_fix import ProxyFix
         # App is behind one proxy that sets the -For and -Host headers.
         app = ProxyFix(app, x_for=1, x_host=1)
+
+    .. versionchanged:: 3.2
+        Forwarded values with invalid syntax are ignored, as documented.
+        Previously they were copied to the environ as-is.
 
     .. versionchanged:: 3.2
         ``SERVER_NAME`` and ``SERVER_PORT`` are not modified.
@@ -147,21 +154,37 @@ class ProxyFix:
         if x_for := self._get_real_value(
             self.x_for, environ_get("HTTP_X_FORWARDED_FOR")
         ):
-            environ["REMOTE_ADDR"] = x_for
+            try:
+                ipaddress.ip_address(x_for)
+            except ValueError:
+                pass
+            else:
+                environ["REMOTE_ADDR"] = x_for
 
         if x_proto := self._get_real_value(
             self.x_proto, environ_get("HTTP_X_FORWARDED_PROTO")
         ):
-            environ["wsgi.url_scheme"] = x_proto
+            if x_proto.lower() in {"http", "https", "ws", "wss"}:
+                environ["wsgi.url_scheme"] = x_proto.lower()
 
         if x_host := self._get_real_value(
             self.x_host, environ_get("HTTP_X_FORWARDED_HOST")
         ):
-            environ["HTTP_HOST"] = x_host
+            if host_is_trusted(x_host):
+                environ["HTTP_HOST"] = x_host
 
         if x_port := self._get_real_value(
             self.x_port, environ_get("HTTP_X_FORWARDED_PORT")
         ):
+            try:
+                port = _plain_int(x_port)
+            except ValueError:
+                port = 0
+
+            if not (1 <= port <= 65535):
+                x_port = None
+
+        if x_port:
             if host := environ_get("HTTP_HOST"):
                 # "]" to check for IPv6 address without port
                 if ":" in host and not host.endswith("]"):
@@ -172,6 +195,12 @@ class ProxyFix:
         if x_prefix := self._get_real_value(
             self.x_prefix, environ_get("HTTP_X_FORWARDED_PREFIX")
         ):
-            environ["SCRIPT_NAME"] = x_prefix
+            if (
+                x_prefix.startswith("/")
+                and not x_prefix.startswith("//")
+                and "\\" not in x_prefix
+                and all(ord(c) > 32 and ord(c) != 127 for c in x_prefix)
+            ):
+                environ["SCRIPT_NAME"] = x_prefix
 
         return self.app(environ, start_response)

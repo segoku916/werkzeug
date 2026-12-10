@@ -194,3 +194,77 @@ def test_proxy_fix(monkeypatch, kwargs, base, url_root):
         response = Client(app).open(Request(environ))
 
     assert response.location == f"{url_root}parrot"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "base"),
+    (
+        pytest.param(
+            {},
+            {"HTTP_X_FORWARDED_FOR": "not-an-ip"},
+            id="for",
+        ),
+        pytest.param(
+            {"x_proto": 1},
+            {"HTTP_X_FORWARDED_PROTO": "https://evil.example"},
+            id="proto url",
+        ),
+        pytest.param(
+            {"x_proto": 1},
+            {"HTTP_X_FORWARDED_PROTO": "javascript"},
+            id="proto scheme",
+        ),
+        pytest.param(
+            {"x_host": 1},
+            {"HTTP_X_FORWARDED_HOST": "evil.example:99999"},
+            id="host port",
+        ),
+        pytest.param(
+            {"x_host": 1},
+            {"HTTP_X_FORWARDED_HOST": "evil example"},
+            id="host chars",
+        ),
+        pytest.param(
+            {"x_port": 1},
+            {"HTTP_X_FORWARDED_PORT": "abc"},
+            id="port",
+        ),
+        pytest.param(
+            {"x_port": 1},
+            {"HTTP_X_FORWARDED_PORT": "99999"},
+            id="port range",
+        ),
+        pytest.param(
+            {"x_prefix": 1},
+            {"HTTP_X_FORWARDED_PREFIX": "//evil.example"},
+            id="prefix host",
+        ),
+        pytest.param(
+            {"x_prefix": 1},
+            {"HTTP_X_FORWARDED_PREFIX": "relative"},
+            id="prefix relative",
+        ),
+    ),
+)
+def test_proxy_fix_invalid_syntax_ignored(kwargs, base):
+    seen = {}
+
+    def app(environ, start_response):
+        seen.update(environ)
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"ok"]
+
+    environ = create_environ(
+        environ_overrides={
+            "REMOTE_ADDR": "192.168.0.2",
+            "HTTP_HOST": "spam",
+            "SCRIPT_NAME": "",
+            **base,
+        }
+    )
+    Client(ProxyFix(app, **kwargs)).open(Request(environ))
+
+    assert seen["REMOTE_ADDR"] == "192.168.0.2"
+    assert seen["wsgi.url_scheme"] == "http"
+    assert seen["HTTP_HOST"] == "spam"
+    assert seen["SCRIPT_NAME"] == ""
