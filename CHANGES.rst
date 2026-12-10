@@ -3,6 +3,10 @@
 Version 3.2.0
 -------------
 
+-   Validate header names as HTTP tokens, cookie names against separators
+    and control characters, and the response status against control
+    characters. This prevents response splitting through names, mirroring
+    the existing validation of header values.
 -   Drop support for Python 3.9 and 3.10. :pr:`3098`
 -   Remove previous deprecated code: :pr:`3099`
 

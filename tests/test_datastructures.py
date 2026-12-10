@@ -533,6 +533,47 @@ class TestHeaders:
             with pytest.raises(ValueError):
                 h.set("foo", "test", option=variation)
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "foo\nbar",
+            "foo\r\nbar",
+            "foo bar",
+            "foo:bar",
+            "",
+            "caf\u00e9",
+        ],
+    )
+    def test_reject_invalid_names(self, name):
+        h = self.storage_class()
+        h.add("foo", "test")
+
+        with pytest.raises(ValueError):
+            self.storage_class([(name, "test")])
+
+        with pytest.raises(ValueError):
+            h.add(name, "test")
+
+        with pytest.raises(ValueError):
+            h.set(name, "test")
+
+        with pytest.raises(ValueError):
+            h[name] = "test"
+
+        with pytest.raises(ValueError):
+            h[0] = (name, "test")
+
+        with pytest.raises(ValueError):
+            h[:] = [(name, "test")]
+
+    @pytest.mark.parametrize(
+        "name", ["X-Custom-Header", "x_custom.header", "a!#$%&'*+-.^_`|~0"]
+    )
+    def test_valid_names(self, name):
+        h = self.storage_class()
+        h.add(name, "test")
+        assert h[name] == "test"
+
     def test_slicing(self):
         h = self.storage_class()
         h.set("X-Foo-Meh", "bleh")

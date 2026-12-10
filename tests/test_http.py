@@ -463,6 +463,13 @@ class TestHTTPUtility:
         cookies = http.parse_cookie(value)
         assert cookies["🍪"] == "🐭"
 
+    @pytest.mark.parametrize(
+        "key", ["a\r\nSet-Cookie: evil=1", "a;b", "a=b", "a b", ""]
+    )
+    def test_dump_cookie_invalid_key(self, key):
+        with pytest.raises(ValueError):
+            http.dump_cookie(key, "value")
+
     def test_cookie_domain_encoding(self):
         val = http.dump_cookie("foo", "bar", domain="\N{SNOWMAN}.com")
         assert val == "foo=bar; Domain=xn--n3h.com; Path=/"

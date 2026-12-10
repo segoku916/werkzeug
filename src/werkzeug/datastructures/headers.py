@@ -37,9 +37,8 @@ class Headers:
     other ``Headers`` object with default values. These values are
     validated the same way values added later are.
 
-    The header keys are assumed to be trusted and valid, they must not come
-    from untrusted user input. Newlines in header values are not allowed and
-    will raise a ``ValueError``.
+    Header keys must be valid HTTP tokens, and newlines in header values
+    are not allowed. Invalid keys or values will raise a ``ValueError``.
 
     :param defaults: The list of default values for the :class:`Headers`.
 
@@ -246,9 +245,9 @@ class Headers:
         object, a :class:`MultiDict`, :class:`dict`, or iterable of
         pairs.
 
-        The header keys are assumed to be trusted and valid, they must not come
-        from untrusted user input. Newlines in header values are not allowed and
-        will raise a ``ValueError``.
+        Header keys must be valid HTTP tokens, and newlines in header
+        values are not allowed. Invalid keys or values will raise a
+        ``ValueError``.
 
         .. versionchanged:: 1.0
             Support :class:`MultiDict`. Allow passing ``kwargs``.
@@ -357,8 +356,8 @@ class Headers:
         The keyword argument dumping uses :func:`dump_options_header`
         behind the scenes.
 
-        :param key: The header key. This is assumed to be trusted and valid, it
-            must not come from untrusted user input.
+        :param key: The header key. It must be a valid HTTP token, otherwise
+            a ``ValueError`` is raised.
         :param value: The header value. Newlines are not allowed and will raise
             a ``ValueError``.
 
@@ -368,6 +367,7 @@ class Headers:
         if kwargs:
             value = _options_header_vkw(value, kwargs)
 
+        _validate_header_name(key)
         value_str = _str_header_value(value)
         self._list.append((key, value_str))
 
@@ -395,14 +395,15 @@ class Headers:
         .. versionchanged:: 0.6.1
            :meth:`set` now accepts the same arguments as :meth:`add`.
 
-        :param key: The header key. This is assumed to be trusted and valid, it
-            must not come from untrusted user input.
+        :param key: The header key. It must be a valid HTTP token, otherwise
+            a ``ValueError`` is raised.
         :param value: The header value. Newlines are not allowed and will raise
             a ``ValueError``.
         """
         if kwargs:
             value = _options_header_vkw(value, kwargs)
 
+        _validate_header_name(key)
         value_str = _str_header_value(value)
 
         if not self._list:
@@ -428,8 +429,8 @@ class Headers:
     def setlist(self, key: str, values: cabc.Iterable[t.Any]) -> None:
         """Remove any existing values for a header and add new ones.
 
-        :param key: The header key. This is assumed to be trusted and valid, it
-            must not come from untrusted user input.
+        :param key: The header key. It must be a valid HTTP token, otherwise
+            a ``ValueError`` is raised.
         :param value: An iterable of header values. Newlines are not allowed and
             will raise a ``ValueError``.
 
@@ -449,8 +450,8 @@ class Headers:
         otherwise set the header to the value given by ``default`` and
         return that.
 
-        :param key: The header key. This is assumed to be trusted and valid, it
-            must not come from untrusted user input.
+        :param key: The header key. It must be a valid HTTP token, otherwise
+            a ``ValueError`` is raised.
         :param default: The header value to set if the key is not present.
             Newlines are not allowed and will raise a ``ValueError``.
         """
@@ -470,8 +471,8 @@ class Headers:
         Unlike :meth:`MultiDict.setlistdefault`, modifying the returned
         list will not affect the headers.
 
-        :param key: The header key. This is assumed to be trusted and valid, it
-            must not come from untrusted user input.
+        :param key: The header key. It must be a valid HTTP token, otherwise
+            a ``ValueError`` is raised.
         :param default: An iterable of header values to set if the key is not
             present. Newlines are not allowed and will raise a ``ValueError``.
 
@@ -499,9 +500,12 @@ class Headers:
         if isinstance(key, str):
             self.set(key, value)
         elif isinstance(key, int):
+            _validate_header_name(value[0])  # type: ignore[index]
             self._list[key] = value[0], _str_header_value(value[1])  # type: ignore[index]
         else:
-            self._list[key] = [(k, _str_header_value(v)) for k, v in value]  # type: ignore[str-unpack]
+            self._list[key] = [  # type: ignore[str-unpack]
+                (_validate_header_name(k), _str_header_value(v)) for k, v in value
+            ]
 
     def update(
         self,
@@ -527,9 +531,9 @@ class Headers:
         object, a :class:`MultiDict`, :class:`dict`, or iterable of
         pairs.
 
-        The header keys are assumed to be trusted and valid, they must not come
-        from untrusted user input. Newlines in header values are not allowed and
-        will raise a ``ValueError``.
+        Header keys must be valid HTTP tokens, and newlines in header
+        values are not allowed. Invalid keys or values will raise a
+        ``ValueError``.
 
         .. versionadded:: 1.0
         """
@@ -609,6 +613,16 @@ def _options_header_vkw(value: str, kw: dict[str, t.Any]) -> str:
 
 
 _newline_re = re.compile(r"[\r\n]")
+
+# RFC 9110 token, the only characters allowed in a header field name.
+_header_name_re = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+
+
+def _validate_header_name(key: str) -> str:
+    if _header_name_re.fullmatch(key) is None:
+        raise ValueError("Header names must be valid HTTP tokens.")
+
+    return key
 
 
 def _str_header_value(value: t.Any) -> str:

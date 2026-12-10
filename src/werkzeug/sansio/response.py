@@ -142,6 +142,11 @@ class Response:
         if isinstance(value, (int, HTTPStatus)):
             status_code = int(value)
         else:
+            # The reason phrase is written to the status line as-is, so
+            # control characters would allow response splitting.
+            if any(ord(c) < 32 or ord(c) == 127 for c in value):
+                raise ValueError("Status must not contain control characters.")
+
             value = value.strip()
 
             if not value:

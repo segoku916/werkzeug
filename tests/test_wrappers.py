@@ -325,6 +325,19 @@ def test_response_set_status(status, expected_status_code, expected_status):
     assert response.status == expected_status
 
 
+@pytest.mark.parametrize(
+    "status", ["200 OK\r\nInjected: 1", "200 OK\nInjected: 1", "200\x00OK"]
+)
+def test_response_set_status_control_chars(status):
+    with pytest.raises(ValueError):
+        wrappers.Response(status=status)
+
+    response = wrappers.Response()
+
+    with pytest.raises(ValueError):
+        response.status = status
+
+
 def test_response_init_status_empty_string():
     # invalid status codes
     with pytest.raises(ValueError) as info:

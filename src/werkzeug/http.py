@@ -1382,6 +1382,11 @@ def parse_cookie(value: str | None, **kwargs: t.Any) -> ds.ImmutableMultiDict[st
     return cls(out)
 
 
+# RFC 6265 cookie-name is an RFC 9110 token. Non-ASCII keys are still
+# allowed here, as they are double-encoded to match browsers. Separators,
+# whitespace, and control characters are rejected, as they would allow
+# injecting additional cookie attributes or headers.
+_cookie_name_invalid_re = re.compile(r'[\x00-\x20\x7f()<>@,;:\\"/\[\]?={}]')
 _cookie_no_quote_re = re.compile(r"[\w!#$%&'()*+\-./:<=>?@\[\]^`{|}~]*", re.A)
 _cookie_slash_re = re.compile(rb"[\x00-\x19\",;\\\x7f-\xff]", re.A)
 _cookie_slash_map = {b'"': b'\\"', b"\\": b"\\\\"}
@@ -1410,8 +1415,8 @@ def dump_cookie(
     Use :meth:`.Response.set_cookie` and :meth:`.Response.delete_cookie` rather
     than calling this directly.
 
-    :param key: The cookie key. This is assumed to be trusted and valid, it
-        must not come from untrusted user input. Should only contain ASCII.
+    :param key: The cookie key. It must not contain separators, whitespace,
+        or control characters, otherwise a ``ValueError`` is raised.
         Non-ASCII is double-encoded as UTF-8 then Latin-1 to match browsers.
     :param value: The cookie value. Should only contain ASCII. Non-ASCII is
         escaped as ``\\123`` octal sequences.
@@ -1440,6 +1445,10 @@ def dump_cookie(
 
     .. _`cookie`: http://browsercookielimits.squawky.net/
 
+    .. versionchanged:: 3.2
+        The cookie key is validated against separators, whitespace, and
+        control characters.
+
     .. versionchanged:: 3.1
         The ``partitioned`` parameter was added.
 
@@ -1461,6 +1470,12 @@ def dump_cookie(
     .. versionchanged:: 1.0.0
         The string ``'None'`` is accepted for ``samesite``.
     """
+    if not key or _cookie_name_invalid_re.search(key) is not None:
+        raise ValueError(
+            "Cookie names must not contain separators, whitespace, or"
+            " control characters."
+        )
+
     if path is not None:
         # safe = https://url.spec.whatwg.org/#url-path-segment-string
         # as well as percent for things that are already quoted
